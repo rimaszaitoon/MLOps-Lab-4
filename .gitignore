@@ -1,0 +1,13 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan
+.terraform.tfstate.lock.info
+backend.hcl
+crash.log
+
+# Terraform CI generated files
+plan.txt
+plan-comment.md

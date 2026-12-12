@@ -1,0 +1,85 @@
+name: terraform-local
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "infra-local/**"
+      - ".github/workflows/terraform-local.yml"
+
+  push:
+    branches: [main]
+    paths:
+      - "infra-local/**"
+      - ".github/workflows/terraform-local.yml"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  terraform:
+    name: Terraform CI
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: infra-local
+
+    env:
+      TF_VAR_owner: ${{ github.repository_owner }}
+      TF_VAR_image: ghcr.io/rimaszaitoon/mlops-lab-2
+      TF_VAR_image_tag: 67ff33a94e281de046862a4d646903568dabf1f8
+      TF_VAR_host_port: "8001"
+      TF_VAR_docker_host: unix:///var/run/docker.sock
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Terraform Format
+        run: terraform fmt -check -recursive
+
+      - name: Terraform Init
+        run: terraform init -backend=false -input=false -lockfile=readonly
+
+      - name: Terraform Validate
+        run: terraform validate
+
+      - name: Trivy Security Scan
+        run: |
+          docker run --rm \
+            -v "$PWD:/project" \
+            aquasec/trivy:0.77.0 \
+            config --exit-code 1 --severity HIGH,CRITICAL /project
+
+      - name: Terraform Plan
+        run: |
+          terraform plan -input=false -no-color -out=tfplan
+          terraform show -no-color tfplan > plan.txt
+
+      - name: Prepare PR Plan Comment
+        if: github.event_name == 'pull_request'
+        run: |
+          {
+            echo "## Terraform Plan"
+            echo ""
+            echo '```text'
+            cat plan.txt
+            echo '```'
+          } > plan-comment.md
+
+      - name: Comment Terraform Plan on PR
+        if: github.event_name == 'pull_request'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh pr comment "$PR_NUMBER" --body-file infra-local/plan-comment.md
